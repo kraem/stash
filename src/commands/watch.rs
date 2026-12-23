@@ -145,6 +145,11 @@ fn is_html_like(mime: &str) -> bool {
     || mime.starts_with("text/_moz")
 }
 
+/// X11 target names that sources offer for text next to `text/plain`
+fn is_x11_text_target(mime: &str) -> bool {
+  matches!(mime, "UTF8_STRING" | "STRING" | "TEXT" | "COMPOUND_TEXT")
+}
+
 #[expect(clippy::type_complexity)]
 fn negotiate_mime_type(
   preference: &str,
@@ -500,7 +505,9 @@ fn pick_mime<'a>(
     image.or(first)
   } else if image.is_some() {
     image
-  } else if first.is_some_and(|mime| is_html_like(mime)) {
+  } else if first
+    .is_some_and(|mime| is_html_like(mime) || is_x11_text_target(mime))
+  {
     usable
       .clone()
       .find(|mime| {
@@ -550,6 +557,26 @@ mod tests {
 
     let offered = vec![token.to_string(), "text/plain".to_string()];
     assert_eq!(pick_mime(&offered, "image").unwrap(), "text/plain");
+  }
+
+  #[test]
+  fn test_pick_text_plain_over_x11_text_targets() {
+    // wl-clipboard-rs offers types in arbitrary order
+    for alias in ["UTF8_STRING", "STRING", "TEXT", "COMPOUND_TEXT"] {
+      let offered = vec![
+        alias.to_string(),
+        "text/plain".to_string(),
+        "text/plain;charset=utf-8".to_string(),
+      ];
+      assert_eq!(pick_mime(&offered, "any").unwrap(), "text/plain", "{alias}");
+    }
+
+    let offered = vec!["UTF8_STRING".to_string(), "STRING".to_string()];
+    assert_eq!(
+      pick_mime(&offered, "any").unwrap(),
+      "UTF8_STRING",
+      "without a text/plain offer the first type is kept"
+    );
   }
 
   #[test]
